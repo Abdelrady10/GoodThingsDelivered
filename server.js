@@ -72,12 +72,18 @@ const P = {
 };
 
 function bind(request, params) {
+    const pre = [];
     const args = [];
     for (const [k, p] of Object.entries(params)) {
         request.input(k, p.t, p.v);
-        args.push(`@${k} = ${p.cast ? `CAST(@${k} AS ${p.cast})` : `@${k}`}`);
+        if (p.cast) {
+            pre.push(`DECLARE @_c_${k} ${p.cast} = CAST(@${k} AS ${p.cast});`);
+            args.push(`@${k} = @_c_${k}`);
+        } else {
+            args.push(`@${k} = @${k}`);
+        }
     }
-    return args;
+    return { pre: pre.join(' '), args };
 }
 
 // Run a stored procedure and return its return code (0 = success, negative = Section 2.4 code).
@@ -85,8 +91,8 @@ async function callProc(name, params = {}) {
     if (Object.values(params).some(p => p.bad)) return -1;
     try {
         const request = pool.request();
-        const args = bind(request, params);
-        const res = await request.query(`SET NOCOUNT ON; DECLARE @rc int; EXEC @rc = dbo.[${name}] ${args.join(', ')}; SELECT @rc AS rc;`);
+        const { pre, args } = bind(request, params);
+        const res = await request.query(`SET NOCOUNT ON; ${pre} DECLARE @rc int; EXEC @rc = dbo.[${name}] ${args.join(', ')}; SELECT @rc AS rc;`);
         const last = res.recordsets[res.recordsets.length - 1];
         const rc = last && last[0] ? last[0].rc : 0;
         return rc === null || rc === undefined ? 0 : rc;
