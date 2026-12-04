@@ -1,7 +1,15 @@
-
-node_modules
+# dependencies and local settings
+node_modules/
 .env
-.env.
+.env.*
 !.env.example
-.log
+
+# logs and OS files
+*.log
+npm-debug.log*
 .DS_Store
+Thumbs.db
+
+# editors
+.vscode/
+.idea/
