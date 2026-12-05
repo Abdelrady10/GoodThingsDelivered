@@ -555,14 +555,23 @@ function syncLangUI() {
 }
 
 function toggleLang() {
-  LANG = isAr() ? 'en' : 'ar';
-  try { localStorage.setItem('5s_lang', LANG); } catch (e) {}
-  syncLangUI();
-  if (typeof go === 'function') {
-    const y = typeof window !== 'undefined' ? window.scrollY : 0;
-    go(cur, S.arg, { replace: true, keepScroll: true });
-    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, y);
-  }
+  const app = document.getElementById('app');
+  if (app && app.classList.contains('lang-out')) return;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doSwitch = () => {
+    LANG = isAr() ? 'en' : 'ar';
+    try { localStorage.setItem('5s_lang', LANG); } catch (e) {}
+    syncLangUI();
+    if (typeof go === 'function') {
+      const y = typeof window !== 'undefined' ? window.scrollY : 0;
+      go(cur, S.arg, { replace: true, keepScroll: true });
+      if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, y);
+    }
+    if (app) requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove('lang-out')));
+  };
+  if (!app || reduce) return doSwitch();
+  app.classList.add('lang-out');
+  setTimeout(doSwitch, 180);
 }
 
 if (document.addEventListener) document.addEventListener('DOMContentLoaded', syncLangUI);

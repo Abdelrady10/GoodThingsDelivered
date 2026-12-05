@@ -611,3 +611,13 @@ svg circle:focus-visible,svg g:focus-visible{outline:2.5px solid var(--indigo);o
 [dir="rtl"] #drawer.open{transform:none}
 [dir="rtl"] .switch input:checked + .switch-track:after{transform:translateX(-18px)}
 [dir="rtl"] svg{direction:ltr}
+
+/* Top bar stays identical in English and Arabic */
+header{--font:'Plus Jakarta Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header .brand{font-size:20px;letter-spacing:-0.02em}
+#langBtn{width:112px;white-space:nowrap}
+#themeBtn{width:100px;white-space:nowrap}
+
+/* Smooth language switch for the page body */
+#app{transition:opacity .18s ease,transform .18s ease}
+#app.lang-out{opacity:0;transform:translateY(6px)}
