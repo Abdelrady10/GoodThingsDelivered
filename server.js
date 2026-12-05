@@ -242,6 +242,9 @@ async function buildState(role, id) {
                                           CONVERT(varchar(5), closing_hour, 108) AS closing_hour
                                    FROM dbo.allBusinessProfiles ORDER BY business_name`);
         extra.suspended = await rows(`SELECT business_id, business_name, zone_name, suspension_reason FROM dbo.h_SuspendedBusinesses`);
+        extra.adminProfile = (await rows(`SELECT admin_id, admin_name, role, zone_id, zone_name FROM dbo.h_AdminProfile(@uid)`, { uid: P.int(id) }))[0] || null;
+        extra.adminList = await rows(`SELECT admin_id, admin_name, username, role, zone_name FROM dbo.h_AdminList ORDER BY admin_name`);
+        extra.customerList = await rows(`SELECT customer_id, customer_name, username, account_status, active_zone FROM dbo.h_CustomerList ORDER BY customer_name`);
         extra.activeVouchers = await rows(`SELECT voucher_id, promo_code, customer_id, CAST(is_percentage AS int) AS is_percentage, amount,
                                                   CONVERT(varchar(10), expiry_date, 23) AS expiry_date
                                            FROM dbo.ActiveVouchers ORDER BY expiry_date`);
