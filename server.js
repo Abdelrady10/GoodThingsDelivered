@@ -17,11 +17,14 @@ const session = require('express-session');
 const sql = require('mssql/msnodesqlv8');
 
 const PORT = Number(process.env.PORT) || 3000;
+// Windows login by default. Set DB_USER and DB_PASSWORD in .env to use a SQL Server login instead.
+const sqlLogin = !!process.env.DB_USER;
 const config = {
     server: process.env.DB_SERVER || 'localhost\\SQLEXPRESS',
     database: process.env.DB_NAME || 'LocalDeliveryMarketplace_Team_49',
     driver: process.env.DB_DRIVER || 'ODBC Driver 17 for SQL Server',
-    options: { trustedConnection: true, trustServerCertificate: true, encrypt: false }
+    ...(sqlLogin ? { user: process.env.DB_USER, password: process.env.DB_PASSWORD || '' } : {}),
+    options: { trustedConnection: !sqlLogin, trustServerCertificate: true, encrypt: false }
 };
 
 const app = express();
@@ -234,6 +237,9 @@ async function buildState(role, id) {
         extra.activeVouchers = await rows(`SELECT voucher_id, promo_code, customer_id, CAST(is_percentage AS int) AS is_percentage, amount,
                                                   CONVERT(varchar(10), expiry_date, 23) AS expiry_date
                                            FROM dbo.ActiveVouchers ORDER BY expiry_date`);
+        // BR-3: a Zone Admin can only blacklist customers with an address in their zone (h_BlacklistableCustomers uses the same check as Blacklist_Customer).
+        extra.blacklistable = await rows(`SELECT customer_id, customer_name, username, active_zone FROM dbo.h_BlacklistableCustomers(@uid) ORDER BY customer_name`, { uid: P.int(id) });
+        extra.bpz = await rows(`SELECT zone_id, business_count FROM dbo.BusinessesPerZone`);
         extra.blacklisted = await rows(`SELECT customer_id, customer_name, reason, admin_id, blacklisted_by FROM dbo.h_BlacklistedCustomers`);
         extra.reconcile = await rows(`SELECT order_id, expected_total, order_total, payment_amount FROM dbo.Reconcile_Order_Totals()`);
         extra.health = (await rows(`SELECT active_businesses, available_riders, orders_today, avg_delivery_time_today, low_ratings_today FROM dbo.Platform_Health_Snapshot()`))[0] || {};
@@ -443,6 +449,27 @@ app.post('/api/admin/create', A, wrap(async (req, res) => {
         phone: P.chr(b.phone, 11), dob: P.date(null), role: P.str(b.role, 20),
         zone_id: P.int(isSuper ? null : b.zone_id), super_admin_id: P.int(uid(req))
     }));
+}));
+
+// One business profile for the admin Businesses page: allBusinessProfiles + h_BusinessDetails + h_BusinessPhones + BusinessFeedbackOverview.
+app.get('/api/admin/business/:id/profile', A, wrap(async (req, res) => {
+    const bid = toInt(req.params.id);
+    if (!bid) return done(res, -1);
+    const profile = (await rows(`SELECT p.business_id, p.business_name, p.business_type, p.zone_name, p.partner_name, p.status,
+                                        CONVERT(varchar(5), p.opening_hour, 108) AS opening_hour, CONVERT(varchar(5), p.closing_hour, 108) AS closing_hour,
+                                        d.description, d.link_website, d.expected_delivery_time, CAST(d.is_open_now AS int) AS is_open_now,
+                                        s.suspension_reason, r.cuisine_type, r.food_category, ph.pharmacy_type
+                                 FROM dbo.allBusinessProfiles p
+                                 JOIN dbo.h_BusinessDetails(@b) d ON d.business_id = p.business_id
+                                 LEFT JOIN dbo.h_SuspendedBusinesses s ON s.business_id = p.business_id
+                                 LEFT JOIN dbo.Restaurant r ON r.business_id = p.business_id
+                                 LEFT JOIN dbo.Pharmacy ph ON ph.business_id = p.business_id
+                                 WHERE p.business_id = @b`, { b: P.int(bid) }))[0];
+    if (!profile) return done(res, -1);
+    const phones = await rows(`SELECT phone FROM dbo.h_BusinessPhones(@b)`, { b: P.int(bid) });
+    const overview = (await rows(`SELECT avg_rating, number_of_feedbacks, five_star, four_star, three_star, two_star, one_star
+                                  FROM dbo.BusinessFeedbackOverview(@b)`, { b: P.int(bid) }))[0] || {};
+    data(res, { profile, phones, overview });
 }));
 
 // Dashboard / zone comparison / revenue / riders / market, all from Milestone 2 functions and views.

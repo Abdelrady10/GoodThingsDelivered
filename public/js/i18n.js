@@ -447,7 +447,23 @@ const AR_DICT = {
   'Your session ended. Please sign in again.': 'انتهت جلستك. يرجى تسجيل الدخول مجدداً.',
   'Wrong username or password. Check both, and make sure the role above is the right one.': 'اسم المستخدم أو كلمة المرور غير صحيحة. تأكد منهما ومن اختيار الدور الصحيح.',
   'Cannot reach the server. Check that it is running (npm start), then try again.': 'تعذر الاتصال بالخادم. تأكد من تشغيله (npm start) ثم حاول مجدداً.',
-  'Nothing to export yet.': 'لا توجد بيانات للتصدير حالياً.'
+  'Nothing to export yet.': 'لا توجد بيانات للتصدير حالياً.',
+  'Suspensions': 'الإيقافات',
+  'Suspend or reinstate': 'إيقاف أو إعادة تفعيل',
+  'Browse all business profiles': 'تصفح ملفات كل المتاجر',
+  'Browse all business profiles filtered by status, type and zone.': 'تصفح ملفات كل المتاجر مع التصفية حسب الحالة والنوع والمنطقة.',
+  'View profile': 'عرض الملف',
+  'Customer rating': 'تقييم العملاء',
+  'Verdict': 'الحكم',
+  '★ Strongest': '★ الأقوى',
+  '▲ Needs help': '▲ يحتاج دعماً',
+  '⏱ Slowest delivery': '⏱ أبطأ توصيل',
+  '★ Loved': '★ المفضل',
+  '▼ Avoided': '▼ المتجنَّب',
+  '▲ Behind': '▲ متأخر',
+  '▼ Low rating': '▼ تقييم منخفض',
+  'Riders falling behind': 'المناديب المتأخرون',
+  'Status': 'الحالة'
 };
 
 const AR_RC = {

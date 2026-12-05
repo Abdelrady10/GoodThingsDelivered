@@ -1,14 +1,14 @@
 /* ================= START, AUTH, ROUTING ================= */
 const V={
  start:()=>`<section class="hero-grid" id="hero"><div class="hero-brand" id="heroBrand">${heroShowcase()}</div><div class="card hero-auth" id="auth">${authCard()}</div></section>`,
- admin:V_admin,aapprovals:V_aapprovals,abusinesses:V_abusinesses,avouchers:V_avouchers,ablacklist:V_ablacklist,azones:V_azones,areports:V_areports,aadmins:V_aadmins,aorders:V_aorders,
+ admin:V_admin,aapprovals:V_aapprovals,abusinesses:V_abusinesses,asuspend:V_asuspend,avouchers:V_avouchers,ablacklist:V_ablacklist,azones:V_azones,areports:V_areports,aadmins:V_aadmins,aorders:V_aorders,
  partner:V_partner,pproducts:V_pproducts,pperformance:V_pperformance,
  rider:V_rider,rperformance:V_rperformance,
  customer:V_customer,menu:V_menu,cart:V_cart,orders:V_orders,favs:V_favs,account:V_account};
 
 const ROLE_OF={
  start:null,
- admin:'admin',aapprovals:'admin',abusinesses:'admin',avouchers:'admin',ablacklist:'admin',azones:'admin',areports:'admin',aadmins:'admin',aorders:'admin',
+ admin:'admin',aapprovals:'admin',abusinesses:'admin',asuspend:'admin',avouchers:'admin',ablacklist:'admin',azones:'admin',areports:'admin',aadmins:'admin',aorders:'admin',
  partner:'partner',pproducts:'partner',pperformance:'partner',
  rider:'rider',rperformance:'rider',
  customer:'customer',menu:'customer',cart:'customer',orders:'customer',favs:'customer',account:'customer'
@@ -16,7 +16,7 @@ const ROLE_OF={
 
 const PATHS={
  start:()=>S.mode==='register'?'/register':'/login',
- admin:'/admin/dashboard',aapprovals:'/admin/approvals',abusinesses:'/admin/businesses',avouchers:'/admin/vouchers',
+ admin:'/admin/dashboard',aapprovals:'/admin/approvals',abusinesses:'/admin/businesses',asuspend:'/admin/suspensions',avouchers:'/admin/vouchers',
  ablacklist:'/admin/blacklist',azones:'/admin/zones',areports:'/admin/reports',aadmins:'/admin/admins',aorders:'/admin/orders',
  partner:'/partner/business',pproducts:'/partner/products',pperformance:'/partner/performance',
  rider:'/rider/deliveries',rperformance:'/rider/performance',
@@ -40,7 +40,7 @@ function navFor(u){
  if(!u)return[];
  if(u.role==='admin'){
   const ad=by('Admin','admin_id',u.id),sup=ad&&ad.role==='Super Admin';
-  return[['Dashboard','admin'],['Approvals','aapprovals'],['Businesses','abusinesses'],['Vouchers','avouchers'],['Blacklist','ablacklist'],['Zones','azones'],['Reports','areports'],['Orders','aorders'],...(sup?[['Admins','aadmins']]:[])]}
+  return[['Dashboard','admin'],['Approvals','aapprovals'],['Businesses','abusinesses'],['Suspensions','asuspend'],['Vouchers','avouchers'],['Blacklist','ablacklist'],['Zones','azones'],['Reports','areports'],['Orders','aorders'],...(sup?[['Admins','aadmins']]:[])]}
  if(u.role==='partner'){
   const b=myBiz(),ok=b&&b.status!=='Rejected';
   return ok?[['My business','partner'],['Products','pproducts'],['Performance','pperformance']]:[['My business','partner']]}

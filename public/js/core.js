@@ -68,9 +68,7 @@ const bcat=b=>{const r=by('Restaurant','business_id',b.business_id);return r?r.f
 const fbOf=bid=>T('Feedback').filter(f=>{const s=by('SubOrder','suborder_id',f.suborder_id);return s&&s.business_id===bid});
 const rate=bid=>{const r=(X.ratings||[]).find(x=>x.business_id===bid);return r&&r.avg_rating!=null?Number(r.avg_rating):null},stars=r=>r==null?'No ratings yet':r.toFixed(1)+' ★';
 const hrs=b=>b.opening_hour===b.closing_hour?'Open 24 hours':b.opening_hour+' – '+b.closing_hour;
-const openNow=b=>{if(b.opening_hour===b.closing_hour)return true;const d=new Date(),t=p2(d.getHours())+':'+p2(d.getMinutes());return b.opening_hour<b.closing_hour?(t>=b.opening_hour&&t<b.closing_hour):(t>=b.opening_hour||t<b.closing_hour)};
 const price=p=>p.price-p.discount_amount;
-const orderCalc=o=>all('SubOrder',s=>s.order_id===o.order_id).reduce((a,s)=>a+s.total_price+s.delivery_fee,0)-o.discount_amount;
 const orderCust=o=>by('Cart','cart_id',o.cart_id).customer_id;
 const validV=v=>v.status==='Unused'&&v.expiry_date>=TODAY;
 const sold=(o)=>o.status!=='Cancelled';
