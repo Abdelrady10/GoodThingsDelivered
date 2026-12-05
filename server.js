@@ -257,11 +257,19 @@ async function buildState(role, id) {
         extra.bizPhones = extra.myBiz
             ? await rows(`SELECT phone FROM dbo.h_BusinessPhones(@b)`, { b: P.int(extra.myBiz.business_id) })
             : [];
+        // 3.4c: the partner's products come from the Milestone 2 helper h_MyProducts.
+        extra.myProducts = await rows(`SELECT product_id, product_name, description, category, price, discount_amount, final_price,
+                                              CAST(is_available AS int) AS is_available
+                                       FROM dbo.h_MyProducts(@uid) ORDER BY product_name`, { uid: P.int(id) });
     }
     if (role === 'rider') {
         extra.active = await rows(`SELECT delivery_id, order_id, suborder_id, business_name, customer_name, address_description, zone_name, status,
                                           CONVERT(varchar(19), assigned_at, 120) AS assigned_at
                                    FROM dbo.My_Active_Deliveries(@uid)`, { uid: P.int(id) });
+        // 3.4e: the rider home page comes from the Milestone 2 helper h_RiderProfile.
+        extra.profile = (await rows(`SELECT rider_id, rider_name, zone_name, vehicle_type, plate_no,
+                                            CAST(is_available AS int) AS is_available, account_status
+                                     FROM dbo.h_RiderProfile(@uid)`, { uid: P.int(id) }))[0] || null;
     }
     if (role === 'customer') {
         extra.rec = await rows(`SELECT product_id, product_name, business_name, category, final_price FROM dbo.Recommended_Products(@uid)`, { uid: P.int(id) });
