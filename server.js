@@ -71,19 +71,21 @@ const P = {
     time: v => ({ t: sql.VarChar(8), v: /^\d{2}:\d{2}(:\d{2})?$/.test(String(v || '')) ? String(v) : null, cast: 'time' })
 };
 
+// EXEC only accepts constants and variables as arguments, never expressions such as CAST(...).
+// So every value that needs a CAST is first stored in a typed variable (@c_name) and that
+// variable is what the procedure receives.
 function bind(request, params) {
-    const pre = [];
-    const args = [];
+    const pre = [], args = [];
     for (const [k, p] of Object.entries(params)) {
         request.input(k, p.t, p.v);
         if (p.cast) {
-            pre.push(`DECLARE @_c_${k} ${p.cast} = CAST(@${k} AS ${p.cast});`);
-            args.push(`@${k} = @_c_${k}`);
+            pre.push(`DECLARE @c_${k} ${p.cast} = CAST(@${k} AS ${p.cast});`);
+            args.push(`@${k} = @c_${k}`);
         } else {
             args.push(`@${k} = @${k}`);
         }
     }
-    return { pre: pre.join(' '), args };
+    return { pre, args };
 }
 
 // Run a stored procedure and return its return code (0 = success, negative = Section 2.4 code).
@@ -92,7 +94,7 @@ async function callProc(name, params = {}) {
     try {
         const request = pool.request();
         const { pre, args } = bind(request, params);
-        const res = await request.query(`SET NOCOUNT ON; ${pre} DECLARE @rc int; EXEC @rc = dbo.[${name}] ${args.join(', ')}; SELECT @rc AS rc;`);
+        const res = await request.query(`SET NOCOUNT ON; ${pre.join(' ')} DECLARE @rc int; EXEC @rc = dbo.[${name}] ${args.join(', ')}; SELECT @rc AS rc;`);
         const last = res.recordsets[res.recordsets.length - 1];
         const rc = last && last[0] ? last[0].rc : 0;
         return rc === null || rc === undefined ? 0 : rc;
@@ -177,11 +179,6 @@ const NO_SECRETS = ['password', 'email', 'dob'];
 const CART_OWN = `(SELECT cart_id FROM dbo.Cart WHERE customer_id = @uid)`;
 const ORD_OWN = `(SELECT order_id FROM dbo.Orders WHERE cart_id IN ${CART_OWN})`;
 const SUB_OWN = `(SELECT suborder_id FROM dbo.SubOrder WHERE order_id IN ${ORD_OWN})`;
-const BIZ_SEEN = `(SELECT business_id FROM dbo.Business WHERE status = 'Active'
-                   UNION SELECT business_id FROM dbo.SubOrder WHERE order_id IN ${ORD_OWN}
-                   UNION SELECT business_id FROM dbo.Favorite_Business WHERE customer_id = @uid
-                   UNION SELECT p.business_id FROM dbo.Product p JOIN dbo.Favorite_Product f ON f.product_id = p.product_id WHERE f.customer_id = @uid
-                   UNION SELECT p.business_id FROM dbo.Product p JOIN dbo.CartItem ci ON ci.product_id = p.product_id WHERE ci.cart_id IN ${CART_OWN})`;
 const BIZ_MINE = `(SELECT business_id FROM dbo.Business WHERE partner_id = @uid)`;
 const SUB_BIZ = `(SELECT suborder_id FROM dbo.SubOrder WHERE business_id IN ${BIZ_MINE})`;
 
@@ -203,23 +200,12 @@ const SCOPES = {
     rider: [
         ['Zone'], ['Users', { omit: NO_SECRETS, where: 'x.user_id = @uid' }], ['Rider', { where: 'x.rider_id = @uid' }]
     ],
+    // Customers get no raw Business / Product / Cart / Order tables: those pages are fed by the
+    // Milestone 2 views/functions and the helpers (see buildState), so no rule is re-implemented here.
     customer: [
         ['Zone'],
-        ['Users', { omit: NO_SECRETS, where: `x.user_id = @uid OR x.user_id IN (SELECT rider_id FROM dbo.Delivery WHERE suborder_id IN ${SUB_OWN})` }],
-        ['Customer', { where: 'x.customer_id = @uid' }],
-        ['Address', { where: 'x.customer_id = @uid' }],
-        ['Card', { where: 'x.customer_id = @uid', mask: { card_no: `('************' + RIGHT(x.[card_no], 4))` } }],
-        ['Business', { where: `x.business_id IN ${BIZ_SEEN}` }],
-        ['Restaurant', { where: `x.business_id IN ${BIZ_SEEN}` }],
-        ['Pharmacy', { where: `x.business_id IN ${BIZ_SEEN}` }],
-        ['Product', { where: `(x.is_available = 1 AND x.business_id IN (SELECT business_id FROM dbo.Business WHERE status = 'Active'))
-                              OR x.product_id IN (SELECT product_id FROM dbo.CartItem WHERE cart_id IN ${CART_OWN})
-                              OR x.product_id IN (SELECT product_id FROM dbo.Favorite_Product WHERE customer_id = @uid)` }],
+        ['Users', { omit: NO_SECRETS, where: 'x.user_id = @uid' }],
         ['Favorite_Business', { where: 'x.customer_id = @uid' }], ['Favorite_Product', { where: 'x.customer_id = @uid' }],
-        ['Voucher', { where: 'x.customer_id = @uid' }], ['Cart', { where: 'x.customer_id = @uid' }],
-        ['CartItem', { where: `x.cart_id IN ${CART_OWN}` }],
-        ['Orders', { where: `x.cart_id IN ${CART_OWN}` }], ['SubOrder', { where: `x.order_id IN ${ORD_OWN}` }],
-        ['Delivery', { where: `x.suborder_id IN ${SUB_OWN}` }], ['Payment', { where: `x.order_id IN ${ORD_OWN}` }],
         ['Feedback', { where: `x.suborder_id IN ${SUB_OWN}` }]
     ]
 };
@@ -260,19 +246,40 @@ async function buildState(role, id) {
         extra.bizPhones = extra.myBiz
             ? await rows(`SELECT phone FROM dbo.h_BusinessPhones(@b)`, { b: P.int(extra.myBiz.business_id) })
             : [];
+        // 3.4c: the partner's products come from the Milestone 2 helper h_MyProducts.
+        extra.myProducts = await rows(`SELECT product_id, product_name, description, category, price, discount_amount, final_price,
+                                              CAST(is_available AS int) AS is_available
+                                       FROM dbo.h_MyProducts(@uid) ORDER BY product_name`, { uid: P.int(id) });
     }
     if (role === 'rider') {
         extra.active = await rows(`SELECT delivery_id, order_id, suborder_id, business_name, customer_name, address_description, zone_name, status,
                                           CONVERT(varchar(19), assigned_at, 120) AS assigned_at
                                    FROM dbo.My_Active_Deliveries(@uid)`, { uid: P.int(id) });
+        // 3.4e: the rider home page comes from the Milestone 2 helper h_RiderProfile.
+        extra.profile = (await rows(`SELECT rider_id, rider_name, zone_name, vehicle_type, plate_no,
+                                            CAST(is_available AS int) AS is_available, account_status
+                                     FROM dbo.h_RiderProfile(@uid)`, { uid: P.int(id) }))[0] || null;
     }
     if (role === 'customer') {
-        extra.rec = await rows(`SELECT product_id, product_name, business_name, category, final_price FROM dbo.Recommended_Products(@uid)`, { uid: P.int(id) });
-        extra.favProducts = await rows(`SELECT product_id, product_name, business_name, is_orderable FROM dbo.My_Favorites(@uid)`, { uid: P.int(id) });
+        const me = { uid: P.int(id) };
+        extra.profile = (await rows(`SELECT customer_id, customer_name, account_status, wallet_balance, active_address_id, active_address,
+                                            active_zone_id, active_zone
+                                     FROM dbo.h_CustomerProfile(@uid)`, me))[0] || {};
+        extra.addresses = await rows(`SELECT address_id, description, zone_id, zone_name, CAST(is_active AS int) AS is_active
+                                      FROM dbo.h_MyAddresses(@uid) ORDER BY address_id`, me);
+        extra.biz = await rows(`SELECT business_id, business_name, business_type, cuisine_type, food_category, pharmacy_type, description,
+                                       link_website, zone_id, zone_name, opening_hour, closing_hour, is_open_now, expected_delivery_time,
+                                       avg_rating, ratings_count, same_zone
+                                FROM dbo.h_DiscoverBusinesses(@uid) ORDER BY same_zone DESC, business_name`, me);
+        extra.categories = (await rows(`SELECT category FROM dbo.h_ProductCategories() ORDER BY category`)).map(r => r.category);
+        extra.favBiz = await rows(`SELECT business_id, business_name, avg_rating, is_active FROM dbo.h_MyFavoriteBusinesses(@uid) ORDER BY business_name`, me);
+        extra.favProducts = await rows(`SELECT product_id, product_name, business_name, is_orderable, price, final_price
+                                        FROM dbo.h_MyFavoriteProducts(@uid) ORDER BY product_name`, me);
+        extra.rec = await rows(`SELECT product_id, product_name, business_name, category, final_price FROM dbo.Recommended_Products(@uid)`, me);
         extra.myCards = await rows(`SELECT card_id, card_holder_name, last_four_digits,
                                            CONVERT(varchar(10), expiration_date, 23) AS expiration_date
-                                    FROM dbo.h_MyCards(@uid)`, { uid: P.int(id) });
-        const activeCartRow = await one(`SELECT dbo.h_MyActiveCart(@uid) AS cid`, { uid: P.int(id) });
+                                    FROM dbo.h_MyCards(@uid)`, me);
+        const activeCartRow = await one(`SELECT dbo.h_MyActiveCart(@uid) AS cid`, me);
         extra.activeCartId = activeCartRow ? activeCartRow.cid : null;
         extra.cartItems = extra.activeCartId
             ? await rows(`SELECT product_id, product_name, business_id, business_name, quantity, notes, unit_price, line_total,
@@ -281,10 +288,14 @@ async function buildState(role, id) {
             : [];
         extra.myVouchers = await rows(`SELECT voucher_id, promo_code, CAST(is_percentage AS int) AS is_percentage, amount,
                                               CONVERT(varchar(10), expiry_date, 23) AS expiry_date
-                                       FROM dbo.h_MyVouchers(@uid) ORDER BY expiry_date`, { uid: P.int(id) });
-        extra.orders = await rows(`SELECT order_id, CONVERT(varchar(19), order_date, 120) AS order_date, zone_name, status,
-                                          number_of_suborders, discount_amount, total_amount, payment_method, refunded_amount
-                                   FROM dbo.My_Order_History(@uid) ORDER BY order_date DESC`, { uid: P.int(id) });
+                                       FROM dbo.h_MyVouchers(@uid) ORDER BY expiry_date`, me);
+        // can_cancel / blocked_reason / refund_amount come from h_CancelPreview (mirrors Cancel_Order), not from the page.
+        extra.orders = await rows(`SELECT o.order_id, CONVERT(varchar(19), o.order_date, 120) AS order_date, o.zone_name, o.status,
+                                          o.number_of_suborders, o.discount_amount, o.total_amount, o.payment_method, o.refunded_amount,
+                                          c.can_cancel, c.blocked_reason, c.refund_amount
+                                   FROM dbo.My_Order_History(@uid) o
+                                   CROSS APPLY dbo.h_CancelPreview(o.order_id) c
+                                   ORDER BY o.order_date DESC, o.order_id DESC`, me);
         extra.suborders = await rows(`SELECT o.order_id, s.suborder_id, s.business_id, s.business_name, s.status, s.total_price, s.delivery_fee,
                                              s.delivery_id, s.rider_name,
                                              CONVERT(varchar(19), s.assigned_at, 120) AS assigned_at,
@@ -292,7 +303,7 @@ async function buildState(role, id) {
                                              CONVERT(varchar(19), s.delivered_at, 120) AS delivered_at,
                                              s.expected_delivery_time, s.has_feedback, s.rider_rating
                                       FROM dbo.My_Order_History(@uid) o
-                                      CROSS APPLY dbo.h_OrderSubOrders(o.order_id) s`, { uid: P.int(id) });
+                                      CROSS APPLY dbo.h_OrderSubOrders(o.order_id) s`, me);
     }
     return { data: out, extra };
 }
@@ -592,6 +603,16 @@ app.post('/api/customer/card', C, wrap(async (req, res) => {
 app.post('/api/customer/cart', C, wrap(async (req, res) => {
     done(res, await callProc('Create_Cart', { customer_id: P.int(uid(req)) }));
 }));
+// Remove one of my own saved cards (helper from Team_49_helpers.sql).
+app.post('/api/customer/card/delete', C, wrap(async (req, res) => {
+    if (!(await exists(`SELECT 1 FROM dbo.Card WHERE card_id = @k AND customer_id = @uid`, { k: P.int(req.body.card_id), uid: P.int(uid(req)) }))) return done(res, -3);
+    done(res, await callProc('h_DeleteCard', { customer_id: P.int(uid(req)), card_id: P.int(req.body.card_id) }));
+}));
+// Discard one of my own empty Active carts (helper from Team_49_helpers.sql).
+app.post('/api/customer/cart/discard', C, wrap(async (req, res) => {
+    if (!(await ownsCart(req, req.body.cart_id))) return done(res, -3);
+    done(res, await callProc('h_DiscardEmptyCart', { customer_id: P.int(uid(req)), cart_id: P.int(req.body.cart_id) }));
+}));
 app.post('/api/customer/cart/add', C, wrap(async (req, res) => {
     if (!(await ownsCart(req, req.body.cart_id))) return done(res, -3);
     done(res, await callProc('Add_To_Cart', {
@@ -602,13 +623,19 @@ app.post('/api/customer/cart/remove', C, wrap(async (req, res) => {
     if (!(await ownsCart(req, req.body.cart_id))) return done(res, -3);
     done(res, await callProc('Remove_From_Cart', { cart_id: P.int(req.body.cart_id), product_id: P.int(req.body.product_id) }));
 }));
-app.get('/api/customer/voucher-discount', C, wrap(async (req, res) => {
-    const v = toInt(req.query.voucher_id), s = toNum(req.query.subtotal);
-    if (v === null || s === null) return data(res, { discount: 0 });
-    if (!(await exists(`SELECT 1 FROM dbo.Voucher WHERE voucher_id = @v AND customer_id = @uid`, { v: P.int(v), uid: P.int(uid(req)) }))) return data(res, { discount: 0 });
-    const r = await one(`SELECT dbo.Calculate_Voucher_Discount(@v, @s) AS d`, { v: P.int(v), s: P.dec(s) });
-    const d = r && Number(r.d) > 0 ? Number(r.d) : 0; // a negative value is an error code, so no discount
-    data(res, { discount: d });
+// What will I pay, and why? Parts and totals come from h_CartPreviewParts / h_CartPreviewTotals,
+// which use the same arithmetic as Checkout_Cart and call Calculate_Voucher_Discount for the voucher.
+app.get('/api/customer/cart-preview', C, wrap(async (req, res) => {
+    const cart = await one(`SELECT dbo.h_MyActiveCart(@uid) AS cid`, { uid: P.int(uid(req)) });
+    const cid = cart ? cart.cid : null;
+    if (!cid) return data(res, { parts: [], totals: { items_subtotal: 0, delivery_fees: 0, discount: 0, total: 0 } });
+    let v = toInt(req.query.voucher_id);
+    if (v !== null && !(await exists(`SELECT 1 FROM dbo.Voucher WHERE voucher_id = @v AND customer_id = @uid`, { v: P.int(v), uid: P.int(uid(req)) }))) v = null;
+    const parts = await rows(`SELECT business_id, business_name, zone_name, items_subtotal, delivery_fee
+                              FROM dbo.h_CartPreviewParts(@c) ORDER BY business_name`, { c: P.int(cid) });
+    const totals = (await rows(`SELECT items_subtotal, delivery_fees, discount, total FROM dbo.h_CartPreviewTotals(@c, @v)`,
+        { c: P.int(cid), v: P.int(v) }))[0] || { items_subtotal: 0, delivery_fees: 0, discount: 0, total: 0 };
+    data(res, { parts, totals });
 }));
 app.post('/api/customer/checkout', C, wrap(async (req, res) => {
     const b = req.body;
@@ -649,6 +676,10 @@ app.post('/api/customer/favorite', C, wrap(async (req, res) => {
 app.get('/api/customer/business/:id/reviews', C, wrap(async (req, res) => {
     const bid = toInt(req.params.id);
     if (!bid) return done(res, -1);
+    // A customer only sees Active businesses (BR-5): h_DiscoverBusinesses lists exactly those.
+    if (!(await exists(`SELECT 1 FROM dbo.h_DiscoverBusinesses(@uid) WHERE business_id = @b`, { uid: P.int(uid(req)), b: P.int(bid) }))) return done(res, -1);
+    const products = await rows(`SELECT product_id, product_name, description, category, price, discount_amount, final_price
+                                 FROM dbo.h_BusinessProducts(@b) ORDER BY category, product_name`, { b: P.int(bid) });
     const details = (await rows(`SELECT business_id, business_name, description, link_website, zone_name,
                                         CONVERT(varchar(5), opening_hour, 108) AS opening_hour,
                                         CONVERT(varchar(5), closing_hour, 108) AS closing_hour,
@@ -684,7 +715,7 @@ app.get('/api/customer/business/:id/reviews', C, wrap(async (req, res) => {
         reviewer_name: r.reviewer_name,
         is_mine: r.customer_id === me
     }));
-    data(res, { details, overview, reviews });
+    data(res, { details, overview, reviews, products });
 }));
 app.get('/api/customer/search', C, wrap(async (req, res) => {
     const kw = String(req.query.keyword || '').trim().slice(0, 100), cat = String(req.query.category || '').trim().slice(0, 50);
@@ -694,10 +725,18 @@ app.get('/api/customer/search', C, wrap(async (req, res) => {
     }
     if (cat) {
         const a = await one(`SELECT dbo.h_ActiveAddress(@uid) AS a`, { uid: P.int(uid(req)) });
-        const near = a && a.a ? (await rows(`SELECT business_id FROM dbo.Nearby_Businesses_By_Category(@a, @c)`, { a: P.int(a.a), c: P.str(cat, 50) })).map(r => r.business_id) : [];
+        const near = a && a.a ? (await rows(`SELECT business_id FROM dbo.Nearby_Businesses_By_Category(@a, @c)
+                                             ORDER BY same_zone DESC, zone_avg_delivery_time, business_id`, { a: P.int(a.a), c: P.str(cat, 50) })).map(r => r.business_id) : [];
         ids = ids ? ids.filter(i => near.includes(i)) : near;
     }
     data(res, { ids });
+}));
+// Live suggestions while typing: the same Search_Platform ranking, top 8.
+app.get('/api/customer/suggest', C, wrap(async (req, res) => {
+    const kw = String(req.query.keyword || '').trim().slice(0, 100);
+    if (!kw) return data(res, { items: [] });
+    data(res, { items: await rows(`SELECT TOP 8 business_id, business_name, priority FROM dbo.Search_Platform(@uid, @kw)
+                                   ORDER BY priority, business_name`, { uid: P.int(uid(req)), kw: P.str(kw, 100) }) });
 }));
 
 /* ------------------------------------------------------------- static site */

@@ -35,8 +35,9 @@ async function loadExtras(){
  if(user.role==='admin')INS=await api('/api/admin/insights'+qs({from:S.rf||dFrom(),to:S.rt||TODAY,day:S.rd||TODAY}));
  if(user.role==='partner')PP=await api('/api/partner/performance'+qs({from:S.pf||dFrom(),to:S.pt||TODAY}));
  if(user.role==='rider')RP=await api('/api/rider/performance'+qs({from:S.sf||dFrom(),to:S.st||TODAY}));
- if(user.role==='customer'){S.vdisc=0;const c=myCart();
-  if(S.vid&&c){const sub=cartLines(c).reduce((q,l)=>q+l.pr*l.quantity,0),r=await api('/api/customer/voucher-discount'+qs({voucher_id:S.vid,subtotal:sub}));S.vdisc=r.code===0?r.discount:0}}}
+ if(user.role==='customer'){S.pv=null;
+  /* The cart total (items, delivery fees, voucher discount) is built by the database, not here. */
+  if(X.activeCartId){const r=await api('/api/customer/cart-preview'+(S.vid?qs({voucher_id:S.vid}):''));if(r.auth)return sessionLost();S.pv=r.code===0?r:null}}}
 const reapply=async()=>{await loadExtras();rr()};
 const setVoucher=async v=>{S.vid=v;S.pm=val('pm');await loadExtras();rr()};
 /* One call for every action: send it, show the message that matches the return code, reload, redraw.
@@ -112,7 +113,7 @@ function barChart(items,opt={}){
  return`<div class="chart-wrap"><svg viewBox="0 0 ${w} ${items.length*rh+8}" width="100%" role="list" aria-label="${opt.aria||'Bar chart'}">${bars}</svg></div>`}
 /* ---------- auto-refresh for customer order status ---------- */
 const hms=()=>{const d=new Date();return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())};
-const orderSig=()=>JSON.stringify([X.orders||T('Orders'),X.suborders||T('SubOrder'),T('Delivery'),T('Payment')]);
+const orderSig=()=>JSON.stringify([X.orders||[],X.suborders||[]]);
 function stopOrderPoll(){if(ORD_POLL){clearInterval(ORD_POLL);ORD_POLL=null}}
 function startOrderPoll(){stopOrderPoll();if(!ORD_LAST)ORD_LAST=hms();ORD_POLL=setInterval(()=>pollOrders(false),15000)}
 async function pollOrders(force){

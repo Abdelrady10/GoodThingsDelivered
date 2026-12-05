@@ -136,6 +136,9 @@ nav button{
 nav button:hover{background:var(--surface-2);color:var(--text-strong)}
 nav button[aria-current=true]{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:700}
 .hd-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* Signed in: always two rows (logo + menu on top, status chips below), so the bar looks the same
+   whatever the zone name or user name length. Before login (start page) it stays on one row. */
+.hd:has(#out:not([hidden])) .hd-actions{flex-basis:100%}
 .who{
   font-size:13px;font-weight:700;color:var(--text);
   background:var(--surface-2);padding:5px 11px;border-radius:999px;
