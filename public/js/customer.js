@@ -50,7 +50,7 @@ function renderBizProducts(bid){
  const st=BIZ_REV[bid];
  if(!st||(st.loading&&!st.products))return`<p class="sub">Loading products…</p>`;
  if(st.err||!st.products)return`<p class="sub">Could not load the products right now.</p><button class="btn sm alt" onclick="loadBizReviews(${bid},true)">Try again</button>`;
- return table(['Product','Price','Qty (max 10)','Note','',''],st.products.map(p=>[p.product_name+'<br><span class="sub">'+(p.description||'')+'</span>',Number(p.discount_amount)?m$(p.final_price)+' <s class="sub">'+m$(p.price)+'</s>':m$(p.price),`<input id="q${p.product_id}" type="number" min="1" value="1" style="width:84px" aria-label="Quantity for ${p.product_name}">`,`<input id="n${p.product_id}" placeholder="Optional" aria-label="Note for ${p.product_name}">`,`<button class="btn sm" onclick="addCart(${p.product_id})">Add</button>`,heart(favP(p.product_id),'togFavP',p.product_id)]),'This business has no available products right now.')}
+ return table(['Product','Price','Qty (max 10)','Note','',''],st.products.map(p=>[p.product_name+'<br><span class="sub">'+(p.description||'')+'</span>',Number(p.discount_amount)?m$(p.final_price)+' <s class="sub">'+m$(p.price)+'</s>':m$(p.price),`<input id="q${p.product_id}" type="number" min="1" max="10" value="1" style="width:84px" aria-label="Quantity for ${p.product_name}">`,`<input id="n${p.product_id}" placeholder="Optional" aria-label="Note for ${p.product_name}">`,`<button class="btn sm" onclick="addCart(${p.product_id})">Add</button>`,heart(favP(p.product_id),'togFavP',p.product_id)]),'This business has no available products right now.')}
 
 function paintBiz(bid){
  if(cur!=='menu'||S.arg!==bid)return;
@@ -108,7 +108,7 @@ async function doSearch(){closeSugg();S.q=val('sq');S.cat=val('cat');if(!S.q&&S.
 function addCart(pid){const c=myCart();
  if(!actAddr())return toast(-4,'Add an address first, then you can create a cart.');
  if(!c)return toast(-9,'You have no active cart for this address. Open your cart and press Create cart.');
- const n=+$('#q'+pid).value;if(!(n>=1))return toast(-1,'Enter a quantity of at least 1.');
+ const n=+$('#q'+pid).value;if(!(n>=1))return toast(-1,'Enter a quantity of at least 1.');if(n>10)return toast(-6);
  act('/api/customer/cart/add',{cart_id:c.cart_id,product_id:pid,quantity:n,notes:$('#n'+pid).value||null},pname(pid)+' was added to your cart.',{bad:{[-4]:'This product cannot be added right now. It may be unavailable, its business may not be active, or this cart is not for your active address.'}})}
 
 /* ---------- 3.5e Cart and checkout: what exactly will I pay, and why? ----------
