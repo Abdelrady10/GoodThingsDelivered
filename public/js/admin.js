@@ -32,8 +32,8 @@ function V_abusinesses(){
  const bizList=(X.allBiz&&X.allBiz.length)?X.allBiz:T('Business').map(b=>({business_id:b.business_id,business_name:b.name,business_type:btype(b),zone_name:zn(b.zone_id),status:b.status}));
  const myZoneName=zid?zn(zid):null;
  const filtBiz=bizList.filter(b=>(sup||b.zone_name===myZoneName)&&(!S.bs||S.bs.startsWith('All')||b.status===S.bs)&&(!S.bt||S.bt.startsWith('All')||b.business_type===S.bt));
- const bizCols=sup?['Business','Type','Status','Zone','Reason','Action']:['Business','Type','Status','Zone','Reason'];
- const bizRows=filtBiz.map(b=>{const rsn=suspMap[b.business_id]||(biz(b.business_id)||{}).suspension_reason||'–';const base=[b.business_name,btypeIcon(b.business_type),tag(b.status),b.zone_name,rsn];if(sup)base.push(b.status==='Active'?`<button class="btn sm warn" onclick="suspend(${b.business_id})">Suspend</button>`:b.status==='Suspended'?`<button class="btn sm ok" onclick="reinstate(${b.business_id})">Reinstate</button>`:'–');return base});
+ const bizCols=['Business','Type','Status','Zone','Reason','Action'];
+  const bizRows=filtBiz.map(b=>{const rsn=suspMap[b.business_id]||(biz(b.business_id)||{}).suspension_reason||'–';const base=[b.business_name,btypeIcon(b.business_type),tag(b.status),b.zone_name,rsn];base.push(b.status==='Active'?`<button class="btn sm warn" onclick="suspend(${b.business_id})">Suspend</button>`:(b.status==='Suspended'&&sup)?`<button class="btn sm ok" onclick="reinstate(${b.business_id})">Reinstate</button>`:'–');return base});
  return head(admBack+' › <b>Businesses</b>','Businesses','Browse business profiles filtered by status and type.','','🏪')+`<div class="page"><div class="card"><div class="row">${sel('bs',['All statuses','Active','Pending','Suspended','Rejected'],'Status',S.bs)}${sel('bt',['All types','Restaurant','Pharmacy'],'Type',S.bt)}<div><label>&nbsp;</label><button class="btn" onclick="S.bs=val('bs');S.bt=val('bt');rr()">Apply filters</button></div></div></div><br><div class="dark">${table(bizCols,bizRows)}</div></div>`}
 
 function V_avouchers(){
